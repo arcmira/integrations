@@ -1,14 +1,20 @@
 {
   "name": "n8n-nodes-arcmira",
-  "version": "0.2.0",
-  "description": "YouTube transcript search and monitoring for n8n: search, or start a workflow when your monitor catches a mention.",
+  "version": "0.3.0",
+  "description": "Arcmira makes YouTube transcript search and monitoring for your AI in n8n. Search spoken quotes with watch links, read transcripts and sponsors, and trigger workflows on mentions. 600 free credits/mo, no card.",
   "license": "MIT",
   "homepage": "https://arcmira.com",
   "keywords": [
     "n8n-community-node-package",
+    "n8n",
+    "n8n-ai-agent",
+    "ai-agent-tool",
     "arcmira",
     "youtube",
+    "youtube-transcript",
     "transcript-search",
+    "podcast",
+    "brand-mentions",
     "sponsors"
   ],
   "author": {
@@ -21,8 +27,10 @@
     "dev": "n8n-node dev",
     "lint": "n8n-node lint",
     "lint:fix": "n8n-node lint --fix",
-    "test": "node --test test/engine.test.cjs test/trigger.test.cjs",
-    "check:contract": "node scripts/verify-contract.cjs"
+    "test": "node --test test/engine.test.cjs test/trigger.test.cjs test/conditions.test.cjs",
+    "check:contract": "node scripts/verify-contract.cjs",
+    "check:hygiene": "node scripts/check-public-hygiene.mjs .",
+    "check:release": "node scripts/check-release.cjs"
   },
   "files": [
     "dist/nodes",
@@ -32,7 +40,8 @@
     "n8nNodesApiVersion": 1,
     "strict": true,
     "credentials": [
-      "dist/credentials/ArcmiraApi.credentials.js"
+      "dist/credentials/ArcmiraApi.credentials.js",
+      "dist/credentials/ArcmiraOAuth2Api.credentials.js"
     ],
     "nodes": [
       "dist/nodes/Arcmira/Arcmira.node.js",

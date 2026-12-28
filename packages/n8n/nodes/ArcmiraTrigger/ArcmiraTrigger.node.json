@@ -1,26 +1,11 @@
 {
-  "node": "n8n-nodes-arcmira.arcmiraTrigger",
-  "nodeVersion": "1.0",
-  "codexVersion": "1.0",
-  "categories": [
-    "Analytics"
-  ],
-  "resources": {
-    "credentialDocumentation": [
-      {
-        "url": "https://arcmira.com/docs"
-      }
-    ],
-    "primaryDocumentation": [
-      {
-        "url": "https://arcmira.com/docs"
-      }
-    ]
-  },
-  "alias": [
-    "YouTube",
-    "monitor",
-    "alerts",
-    "mentions"
-  ]
+	"node": "n8n-nodes-arcmira.arcmiraTrigger",
+	"nodeVersion": "2.0",
+	"codexVersion": "1.0",
+	"categories": ["Analytics"],
+	"resources": {
+		"credentialDocumentation": [{ "url": "https://arcmira.com/docs/authentication" }],
+		"primaryDocumentation": [{ "url": "https://arcmira.com/docs/monitors" }]
+	},
+	"alias": ["YouTube", "monitor", "alerts", "mentions", "brand mentions", "sponsor alert", "competitor mentions"]
 }

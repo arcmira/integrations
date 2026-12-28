@@ -15,8 +15,9 @@ nock.disableNetConnect();
 function alert(n,extra={}){return {...structuredClone(fixture),id:'dlv_fixture'+String(n).padStart(4,'0'),mention_id:'men_'+n,created_at:`2026-11-06T17:${String(n).padStart(2,'0')}:00.000Z`,...extra}}
 function list(...alerts){return {alerts,has_more:false,next_cursor:null}}
 
-function setup(monitorId='mon_fixture'){
- const type=new ArcmiraTrigger(),node={id:'trigger',name:'Arcmira Trigger',type:'n8n-nodes-arcmira.arcmiraTrigger',typeVersion:1,position:[0,0],parameters:{monitorId},credentials:{arcmiraApi:{id:'synthetic',name:'Synthetic test'}}};
+// Version 1 nodes were saved before the authentication parameter existed and keep the API key.
+function setup(monitorId='mon_fixture',{typeVersion=1,parameters={}}={}){
+ const type=new ArcmiraTrigger(),node={id:'trigger',name:'Arcmira Trigger',type:'n8n-nodes-arcmira.arcmiraTrigger',typeVersion,position:[0,0],parameters:{monitorId,...parameters},credentials:{arcmiraApi:{id:'synthetic',name:'Synthetic test'}}};
  const workflow=new Workflow({id:'arcmira-trigger-test',nodes:[node],connections:{},active:true,nodeTypes:{getByNameAndVersion:()=>type,getKnownTypes:()=>({})},settings:{timezone:'UTC'}});
  const additional={executionId:'test',variables:{},credentialsHelper:{
   getParentTypes:()=>[],isCredentialUsableByNode:()=>true,preAuthentication:async()=>undefined,
@@ -33,7 +34,7 @@ function setup(monitorId='mon_fixture'){
   state:()=>JSON.parse(JSON.stringify(workflow.getStaticData('node',node))),
  };
 }
-function api(){return nock('https://api.arcmira.com',{reqheaders:{authorization:'Bearer '+fakeKey}})}
+function api(){return nock('https://api.arcmira.com',{reqheaders:{authorization:'Bearer '+fakeKey,'x-arcmira-client':'n8n-nodes-arcmira/0.3.0'}})}
 function alerts(monitor,body,status=200,times=1){return api().get(`/v1/monitors/${monitor}/alerts`).query({limit:100}).times(times).reply(status,body)}
 const emitted=out=>out===null?null:out[0].map(item=>item.json.id);
 test.afterEach(()=>{const pending=nock.pendingMocks();nock.cleanAll();assert.deepEqual(pending,[])});
@@ -208,4 +209,125 @@ test('redirect is not followed',async()=>{
  let redirected=false; nock('https://example.invalid').get('/secret').optionally().reply(()=>{redirected=true;return [200,list()]});
  api().get('/v1/monitors/mon_fixture/alerts').query({limit:100}).reply(302,'',{Location:'https://example.invalid/secret'});
  await assert.rejects(t.poll()); assert.equal(redirected,false);
+});
+
+// Version 2: conditions on each new alert. The alert carries ids; the trigger reads the matching
+// mention from GET /v1/mentions once per entity per poll and decides on its fields.
+function v2(conditions,monitorId='mon_fixture'){return setup(monitorId,{typeVersion:2,parameters:{authentication:'apiKey',conditions}})}
+function mention(n,extra={}){return {id:'men_'+n,entity:{id:'ent_fixture',name:'Acme',type:'organization'},media:{video_id:'vid'+String(n).padStart(8,'0'),title:'Episode '+n,view_count:50000,channel_id:'UCfixture00000000000000'},start_seconds:120,end_seconds:150,is_appearance:false,description:'Acme comes up.',...extra}}
+function mentions(qs,...rows){return api().get('/v1/mentions').query(qs).reply(200,{mentions:rows,has_more:false,next_cursor:null})}
+const withEntity=(n,extra={})=>alert(n,{entity_id:'ent_fixture',video_id:'vid'+String(n).padStart(8,'0'),...extra});
+
+test('v2 with no conditions behaves as v1 and reads no mentions',async()=>{
+ const t=v2({});
+ alerts('mon_fixture',list(alert(1)));
+ await t.poll();
+ alerts('mon_fixture',list(alert(2),alert(1)));
+ assert.deepEqual(emitted(await t.poll()),['dlv_fixture0002']);
+});
+
+test('brand not in title: emits the spoken-only mention, skips the one in the title, records both',async()=>{
+ const t=v2({titleBlindspotOnly:true});
+ alerts('mon_fixture',list());
+ await t.poll();
+ alerts('mon_fixture',list(withEntity(3),withEntity(2)));
+ mentions({entity_id:'ent_fixture',limit:5},mention(3,{media:{video_id:'vid00000003',title:'Why ACME raised again',view_count:9}}),mention(2,{media:{video_id:'vid00000002',title:'The founders episode',view_count:9}}));
+ const out=await t.poll();
+ assert.deepEqual(emitted(out),['dlv_fixture0002']);
+ const c=out[0][0].json.arcmira_conditions;
+ assert.equal(c.name_in_title,false); assert.deepEqual(c.checks,{titleBlindspotOnly:'pass'});
+ assert.equal(c.watch_url,'https://arcmira.com/watch?v=vid00000002&t=120');
+ assert.deepEqual(t.state().seen.slice(0,2),['trk_fixture/men_3','trk_fixture/men_2']);
+});
+
+test('organic only reads commercial rows with details=full and drops the ad read',async()=>{
+ const t=v2({mentionKind:'organic'});
+ alerts('mon_fixture',list());
+ await t.poll();
+ alerts('mon_fixture',list(withEntity(5),withEntity(4)));
+ mentions({entity_id:'ent_fixture',limit:5,details:'full'},
+  mention(5,{recommendations:{items:[{class:'sponsored',start_seconds:110,end_seconds:170}]}}),
+  mention(4,{recommendations:{items:[{class:'sponsored',start_seconds:900,end_seconds:960}]}}));
+ const out=await t.poll();
+ assert.deepEqual(emitted(out),['dlv_fixture0004']);
+ assert.equal(out[0][0].json.arcmira_conditions.mention_kind,'organic');
+});
+
+test('below Pro+ a refused details=full falls back to plain mentions, and an unknown kind is skipped by default',async()=>{
+ const t=v2({mentionKind:'organic'});
+ alerts('mon_fixture',list());
+ await t.poll();
+ alerts('mon_fixture',list(withEntity(6)));
+ api().get('/v1/mentions').query({entity_id:'ent_fixture',limit:5,details:'full'}).reply(403,{error:{type:'permission_error',code:'feature_not_available',message:'Pro+'}});
+ mentions({entity_id:'ent_fixture',limit:5},mention(6));
+ assert.equal(await t.poll(),null);
+ assert.deepEqual(t.state().seen[0],'trk_fixture/men_6');
+});
+
+test('fire anyway passes an unknown detail through with its notes',async()=>{
+ const t=v2({mentionKind:'organic',whenUnknown:'pass'});
+ alerts('mon_fixture',list());
+ await t.poll();
+ alerts('mon_fixture',list(withEntity(7)));
+ api().get('/v1/mentions').query({entity_id:'ent_fixture',limit:5,details:'full'}).reply(403,{error:{code:'feature_not_available'}});
+ mentions({entity_id:'ent_fixture',limit:5},mention(7));
+ const out=await t.poll();
+ assert.deepEqual(emitted(out),['dlv_fixture0007']);
+ const c=out[0][0].json.arcmira_conditions;
+ assert.deepEqual(c.checks,{mentionKind:'unknown'}); assert.equal(c.notes.length,1);
+});
+
+test('minimum views and speaker read the mention; one lookup per entity per poll',async()=>{
+ const t=v2({minViews:10000,speakerMatch:'appearance',lookupDepth:20});
+ alerts('mon_fixture',list());
+ await t.poll();
+ alerts('mon_fixture',list(withEntity(10),withEntity(9),withEntity(8)));
+ mentions({entity_id:'ent_fixture',limit:20},mention(10,{is_appearance:true,media:{video_id:'vid00000010',title:'x',view_count:9000}}),mention(9,{is_appearance:false}),mention(8,{is_appearance:true}));
+ assert.deepEqual(emitted(await t.poll()),['dlv_fixture0008']);
+});
+
+test('a mention older than the lookup depth is unknown and skipped, and the poll still records it',async()=>{
+ const t=v2({minViews:1});
+ alerts('mon_fixture',list());
+ await t.poll();
+ alerts('mon_fixture',list(withEntity(11)));
+ mentions({entity_id:'ent_fixture',limit:5},mention(99));
+ assert.equal(await t.poll(),null);
+ assert.equal(t.state().seen[0],'trk_fixture/men_11');
+});
+
+test('new sponsor keeps only alerts from a monitor filter and needs no mention read',async()=>{
+ const t=v2({sponsorEvent:'new_sponsor'});
+ alerts('mon_fixture',list());
+ await t.poll();
+ const fromFilter=withEntity(13,{tracker:{id:'trk_filter',entity_name:'First ad read on a show',entity_type:'filter',display_name:null}});
+ alerts('mon_fixture',list(fromFilter,withEntity(12)));
+ assert.deepEqual(emitted(await t.poll()),['dlv_fixture0013']);
+});
+
+test('a rate-limited mention read fails the poll and keeps the record, so the next poll retries',async()=>{
+ const t=v2({titleBlindspotOnly:true});
+ alerts('mon_fixture',list());
+ await t.poll();
+ const before=t.state();
+ alerts('mon_fixture',list(withEntity(14)));
+ api().get('/v1/mentions').query({entity_id:'ent_fixture',limit:5}).reply(429,{error:{type:'rate_limit_error',code:'rate_limited'}});
+ await assert.rejects(t.poll());
+ assert.deepEqual(t.state(),before);
+});
+
+test('manual test on v2 shows every check on the newest alert, emitted or not',async()=>{
+ const t=v2({titleBlindspotOnly:true});
+ alerts('mon_fixture',list(withEntity(15)));
+ mentions({entity_id:'ent_fixture',limit:5},mention(15,{media:{video_id:'vid00000015',title:'Acme on stage',view_count:1}}));
+ const out=await t.poll('manual');
+ const c=out[0][0].json.arcmira_conditions;
+ assert.equal(c.emitted,false); assert.deepEqual(c.checks,{titleBlindspotOnly:'fail'});
+ assert.deepEqual(t.state(),{});
+});
+
+test('a v2 trigger with no saved authentication asks for the sign-in credential',async()=>{
+ const t=setup('mon_fixture',{typeVersion:2});
+ // The harness only signs as the API key and asserts the name, so the refusal names what the node chose.
+ await assert.rejects(t.poll(),error=>{assert.match(String(error.message??error)+JSON.stringify(error),/arcmiraOAuth2Api/);return true});
 });
