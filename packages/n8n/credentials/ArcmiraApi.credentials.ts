@@ -4,8 +4,18 @@ export class ArcmiraApi implements ICredentialType {
  name = 'arcmiraApi';
  displayName = 'Arcmira API';
  icon: Icon = {light: 'file:../nodes/Arcmira/arcmira.svg', dark: 'file:../nodes/Arcmira/arcmira.dark.svg'};
- documentationUrl = 'https://arcmira.com/docs';
- properties: INodeProperties[] = [{displayName: 'API Key',name: 'apiKey',type: 'string',typeOptions: {password: true},required: true,default: ''}];
+ documentationUrl = 'https://arcmira.com/docs/authentication';
+ properties: INodeProperties[] = [
+  {
+   displayName: 'API Key',
+   name: 'apiKey',
+   type: 'string',
+   typeOptions: {password: true},
+   required: true,
+   default: '',
+   description: 'An arc_sk_ key. Create one at arcmira.com/dashboard/api. A dashboard key can read, and can create monitors and follow names in them.',
+  },
+ ];
  authenticate: IAuthenticateGeneric = {type: 'generic',properties: {headers: {Authorization: '=Bearer {{$credentials.apiKey}}'}}};
  test: ICredentialTestRequest = {request: {baseURL: 'https://api.arcmira.com/v1',url: '/me',method: 'GET',timeout: 30000,disableFollowRedirect: true}};
 }

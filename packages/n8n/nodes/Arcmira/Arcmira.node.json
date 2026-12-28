@@ -1,26 +1,14 @@
 {
-  "node": "n8n-nodes-arcmira.arcmira",
-  "nodeVersion": "1.0",
-  "codexVersion": "1.0",
-  "categories": [
-    "Analytics"
-  ],
-  "resources": {
-    "credentialDocumentation": [
-      {
-        "url": "https://arcmira.com/docs"
-      }
-    ],
-    "primaryDocumentation": [
-      {
-        "url": "https://arcmira.com/docs"
-      }
-    ]
-  },
-  "alias": [
-    "YouTube",
-    "transcript search",
-    "speaker appearances",
-    "sponsors"
-  ]
+	"node": "n8n-nodes-arcmira.arcmira",
+	"nodeVersion": "2.0",
+	"codexVersion": "1.0",
+	"categories": ["Analytics", "AI"],
+	"subcategories": {
+		"AI": ["Tools"]
+	},
+	"resources": {
+		"credentialDocumentation": [{ "url": "https://arcmira.com/docs/authentication" }],
+		"primaryDocumentation": [{ "url": "https://arcmira.com/docs" }]
+	},
+	"alias": ["YouTube", "transcript", "transcript search", "podcast", "speaker appearances", "sponsors", "brand mentions", "AI agent tool"]
 }
